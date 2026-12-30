@@ -3,15 +3,18 @@
 
 #define MyAppName "WhatsApp Capitalise"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.1.0"
+  #define MyAppVersion "2.2.0"
 #endif
 #define MyAppPublisher "WhatsApp Capitalise"
 #define MyAppExeName "WhatsAppCapitalize.exe"
+#define MyRunKey "Software\Microsoft\Windows\CurrentVersion\Run"
+#define MyRunValue "WhatsAppCapitalize"
 
 [Setup]
 AppId={{B2EBCC38-66FD-4656-91B2-6A67D5EBE80A}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
@@ -35,6 +38,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
+Name: "startup"; Description: "Start {#MyAppName} when Windows starts"; GroupDescription: "Startup:"; Flags: unchecked
 
 [Files]
 Source: "..\..\dist\windows\WhatsAppCapitalize.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -42,6 +46,9 @@ Source: "..\..\dist\windows\WhatsAppCapitalize.exe"; DestDir: "{app}"; Flags: ig
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+
+[Registry]
+Root: HKCU; Subkey: "{#MyRunKey}"; ValueType: string; ValueName: "{#MyRunValue}"; ValueData: """{app}\{#MyAppExeName}"""; Tasks: startup; Flags: uninsdeletevalue
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent
@@ -54,4 +61,12 @@ begin
     Result := False;
   end else
     Result := True;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then begin
+    // Also remove the Run key if the user enabled "Start with Windows" inside the tray menu.
+    RegDeleteValue(HKEY_CURRENT_USER, '{#MyRunKey}', '{#MyRunValue}');
+  end;
 end;

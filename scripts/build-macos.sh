@@ -3,7 +3,12 @@
 set -euo pipefail
 
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-version="${1:-2.1.0}"
+default_version="$(sed -nE 's/^__version__ = "([^"]+)"/\1/p' "$project_root/src/whatsapp_capitalize/__init__.py" | head -n 1)"
+version="${1:-$default_version}"
+if [[ -z "$version" ]]; then
+  echo "Could not determine version from src/whatsapp_capitalize/__init__.py." >&2
+  exit 1
+fi
 target_arch="${TARGET_ARCH:-$(uname -m)}"
 venv_dir="$project_root/.venv-macos"
 release_dir="$project_root/dist/macos"
@@ -63,12 +68,6 @@ pyinstaller_args=(
   "$project_root/src/whatsapp_capitalize/__main__.py"
 )
 
-# Provide a Developer ID Application identity to produce a distributable signed
-# app. Without it PyInstaller applies ad-hoc signing, which Gatekeeper warns about.
-if [[ -n "${CODESIGN_IDENTITY:-}" ]]; then
-  pyinstaller_args+=(--codesign-identity "$CODESIGN_IDENTITY")
-fi
-
 python -m PyInstaller "${pyinstaller_args[@]}"
 
 if [[ ! -d "$app_path" ]]; then
@@ -76,8 +75,25 @@ if [[ ! -d "$app_path" ]]; then
   exit 1
 fi
 
+# Configure menu-bar-only mode (no Dock icon) and bundle version metadata before signing.
+plist_path="$app_path/Contents/Info.plist"
+plist_set() {
+  local key="$1" type="$2" value="$3"
+  /usr/libexec/PlistBuddy -c "Set :$key $value" "$plist_path" 2>/dev/null \
+    || /usr/libexec/PlistBuddy -c "Add :$key $type $value" "$plist_path"
+}
+plist_set "LSUIElement" "bool" "true"
+plist_set "CFBundleDisplayName" "string" "WhatsApp Capitalise"
+plist_set "CFBundleShortVersionString" "string" "$version"
+plist_set "CFBundleVersion" "string" "$version"
+plist_set "NSHumanReadableCopyright" "string" "WhatsApp Capitalise"
+
+# Re-sign after editing Info.plist so the bundle signature stays valid.
 if [[ -n "${CODESIGN_IDENTITY:-}" ]]; then
+  codesign --force --deep --options runtime --timestamp --sign "$CODESIGN_IDENTITY" "$app_path"
   codesign --verify --deep --strict --verbose=2 "$app_path"
+else
+  codesign --force --deep --sign - "$app_path"
 fi
 
 mkdir -p "$release_dir"

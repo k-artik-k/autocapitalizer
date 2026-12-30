@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$Version = '2.1.0',
+    [string]$Version = '',
     [string]$InnoSetupCompiler = '',
     [switch]$SkipInstaller,
     [string]$SignTool = '',
@@ -14,6 +14,19 @@ $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $AppName = 'WhatsAppCapitalize'
 $SourceRoot = Join-Path $ProjectRoot 'src'
 $WindowsDist = Join-Path $ProjectRoot 'dist\windows'
+
+if (-not $Version) {
+    $initPath = Join-Path $SourceRoot 'whatsapp_capitalize\__init__.py'
+    $match = Select-String -Path $initPath -Pattern '__version__\s*=\s*"([^"]+)"' | Select-Object -First 1
+    if (-not $match) {
+        throw "Could not read __version__ from $initPath"
+    }
+    $Version = $match.Matches[0].Groups[1].Value
+}
+
+$numericParts = @($Version.Split('-')[0].Split('.') | ForEach-Object { [int]$_ })
+while ($numericParts.Count -lt 4) { $numericParts += 0 }
+$verTuple = ($numericParts[0..3] -join ', ')
 
 if (-not $SkipInstaller -and -not $InnoSetupCompiler) {
     $knownCompilers = @(
@@ -59,6 +72,41 @@ function Invoke-CodeSigning([string]$FilePath) {
     }
 }
 
+$versionFileDir = Join-Path $ProjectRoot 'build\windows'
+New-Item -ItemType Directory -Force -Path $versionFileDir | Out-Null
+$versionFile = Join-Path $versionFileDir 'version_info.txt'
+@"
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=($verTuple),
+    prodvers=($verTuple),
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo([
+      StringTable(
+        '040904B0',
+        [
+          StringStruct('CompanyName', 'WhatsApp Capitalise'),
+          StringStruct('FileDescription', 'WhatsApp Capitalise'),
+          StringStruct('FileVersion', '$Version'),
+          StringStruct('InternalName', '$AppName'),
+          StringStruct('OriginalFilename', '$AppName.exe'),
+          StringStruct('ProductName', 'WhatsApp Capitalise'),
+          StringStruct('ProductVersion', '$Version')
+        ]
+      )
+    ]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)
+"@ | Set-Content -Encoding utf8 -Path $versionFile
+
 Push-Location $ProjectRoot
 try {
     python -m PyInstaller --noconfirm --clean --onefile --windowed `
@@ -67,6 +115,7 @@ try {
         --workpath (Join-Path $ProjectRoot 'build\windows') `
         --specpath (Join-Path $ProjectRoot 'build\spec') `
         --icon (Join-Path $ProjectRoot 'assets\icon.ico') `
+        --version-file $versionFile `
         --hidden-import whatsapp_capitalize.windows_app `
         --name $AppName (Join-Path $SourceRoot 'whatsapp_capitalize\__main__.py')
     if ($LASTEXITCODE -ne 0) {
